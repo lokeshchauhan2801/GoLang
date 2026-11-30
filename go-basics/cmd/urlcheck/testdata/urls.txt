@@ -1,0 +1,21 @@
+# One URL per line. Blank lines and lines starting with # are skipped.
+https://go.dev
+https://pkg.go.dev
+https://github.com
+https://www.google.com
+https://www.wikipedia.org
+https://www.cloudflare.com
+https://www.mozilla.org
+https://www.python.org
+https://www.rust-lang.org
+https://nodejs.org
+https://www.docker.com
+https://kubernetes.io
+https://www.postgresql.org
+https://redis.io
+https://httpbin.org/status/404
+https://httpbin.org/status/500
+https://httpbin.org/delay/3
+https://example.com
+https://www.debian.org
+https://this-domain-does-not-exist.invalid
