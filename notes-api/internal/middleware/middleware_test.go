@@ -11,12 +11,13 @@ import (
 	"github.com/lokeshchauhan2801/notes-api/internal/fake"
 	"github.com/lokeshchauhan2801/notes-api/internal/service"
 	"github.com/lokeshchauhan2801/notes-api/pkg/response"
+	"go.uber.org/zap"
 )
 
 func newEngine(mw ...gin.HandlerFunc) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(ErrorHandler())
+	r.Use(ErrorHandler(zap.NewNop()))
 	r.Use(mw...)
 	return r
 }
@@ -190,7 +191,7 @@ func TestSecurityHeadersAndCORS(t *testing.T) {
 func TestRecovery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(Recovery())
+	r.Use(Recovery(zap.NewNop()))
 	r.GET("/", func(c *gin.Context) { panic("boom") })
 	w := serve(r, httptest.NewRequest("GET", "/", nil))
 	if w.Code != 500 || w.Body.String() != `{"code":"internal_error","message":"internal server error","details":{}}` {

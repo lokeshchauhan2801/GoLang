@@ -1,11 +1,14 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lokeshchauhan2801/notes-api/internal/fake"
@@ -354,6 +357,73 @@ func TestMiddlewareThroughRouter(t *testing.T) {
 			t.Errorf("attempt 6: status %d body %s", w.Code, w.Body)
 		}
 	})
+}
+
+func TestHealthEndpoints(t *testing.T) {
+	newRouter := func(ready func(context.Context) error) *gin.Engine {
+		r, err := handler.NewRouter(handler.RouterConfig{
+			CORSAllowedOrigins: []string{allowedOrigin},
+			GlobalRateLimit:    100, LoginRateLimit: 5,
+			Ready: ready,
+		}, handler.Services{
+			Auth:  service.NewAuthService(fake.NewUserRepo(), fake.NewTokenRepo(), testSecret),
+			Users: service.NewUserService(fake.NewUserRepo()),
+			Notes: service.NewNoteService(fake.NewNoteRepo()),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	get := func(r *gin.Engine, path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+
+	up := newRouter(func(context.Context) error { return nil })
+	down := newRouter(func(context.Context) error { return errors.New("connection refused") })
+
+	tests := []struct {
+		name   string
+		router *gin.Engine
+		path   string
+		want   int
+	}{
+		{"healthz with database up", up, "/healthz", 200},
+		{"readyz with database up", up, "/readyz", 200},
+		{"healthz stays 200 when database is down", down, "/healthz", 200},
+		{"readyz 503 when database is down", down, "/readyz", 503},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := get(tt.router, tt.path)
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d", w.Code, tt.want)
+			}
+			if w.Header().Get("X-Request-ID") == "" {
+				t.Error("response has no X-Request-ID")
+			}
+		})
+	}
+}
+
+func TestSlowEndpoint(t *testing.T) {
+	s := newTestRouter(t)
+	w := s.do("GET", "/slow", "", "")
+	if w.Code != 200 {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("GET", "/slow", nil).WithContext(ctx)
+	r, _ := handler.NewRouter(handler.RouterConfig{
+		CORSAllowedOrigins: []string{allowedOrigin}, GlobalRateLimit: 10, LoginRateLimit: 5,
+		SlowDelay: time.Hour,
+	}, handler.Services{})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req) // returns at once because the client went away
 }
 
 func TestNewRouterRejectsBadProxy(t *testing.T) {

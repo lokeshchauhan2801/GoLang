@@ -26,6 +26,8 @@ go run ./cmd/api
 | `CORS_ALLOWED_ORIGINS` | yes | | `http://localhost:3000,http://localhost:5173` (exact origins, never `*`) |
 | `TRUSTED_PROXIES` | no | none | `10.0.0.0/8` (proxies whose `X-Forwarded-For` is believed) |
 | `PORT` | no | `8080` | `8080` |
+| `APP_ENV` | no | `development` | `production` (JSON logs, Gin release mode) |
+| `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn` or `error` |
 
 The app exits with a clear message (for example `DATABASE_URL is required`)
 when a setting is missing.
@@ -100,6 +102,36 @@ curl -i $B/1                                  # 404
 
 Search is safe from SQL injection because the text is passed as a bound
 parameter (`Where("title ILIKE ?", "%"+q+"%")`), never joined into the SQL.
+
+## Observability
+
+- **Logs:** structured [zap](https://github.com/uber-go/zap) logs, JSON when
+  `APP_ENV=production` and human-readable in development, at `LOG_LEVEL`.
+  Nothing uses `log` or `fmt.Print`.
+- **Request IDs:** every response has an `X-Request-ID` header. A caller's ID
+  is reused if it is short and plain (`[A-Za-z0-9._-]`, up to 64 characters),
+  otherwise a new one is generated.
+- **One log line per request** with `request_id`, `method`, `path`, `status`,
+  `latency`, `client_ip` and, when logged in, `user_id`. 4xx are warnings and
+  5xx errors. Headers and bodies are never logged, so tokens and passwords
+  stay out of the logs. Error and panic logs carry the same `request_id`.
+- **Health checks:**
+
+  | Path | Meaning | Status |
+  |---|---|---|
+  | `GET /healthz` | the process is up (liveness) | always `200` |
+  | `GET /readyz` | the database answers a ping (readiness) | `200`, or `503` when it is down |
+
+- **Graceful shutdown:** the server is an explicit `http.Server` with
+  timeouts. On Ctrl+C or `SIGTERM` it logs `shutting down`, stops accepting
+  connections, waits up to 10 seconds for running requests, then logs
+  `shutdown complete`. To see it, call the temporary `GET /slow` (5 seconds)
+  and press Ctrl+C while it runs: the log shows `slow request finished`
+  before `shutdown complete`. `internal/server/server_test.go` checks the
+  same order automatically.
+
+`GET /panic` and `GET /slow` are temporary test routes; remove them before
+going to production.
 
 ## Testing
 

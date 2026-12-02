@@ -11,6 +11,8 @@ func setValid(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret-that-is-at-least-32-chars")
 	t.Setenv("CORS_ALLOWED_ORIGINS", " http://localhost:3000 , ,http://localhost:5173")
 	t.Setenv("TRUSTED_PROXIES", "")
+	t.Setenv("APP_ENV", "")
+	t.Setenv("LOG_LEVEL", "")
 }
 
 func TestLoadDefaultsAndLists(t *testing.T) {
@@ -24,6 +26,9 @@ func TestLoadDefaultsAndLists(t *testing.T) {
 	}
 	if got := strings.Join(cfg.CORSAllowedOrigins, "|"); got != "http://localhost:3000|http://localhost:5173" {
 		t.Errorf("CORSAllowedOrigins = %q", got)
+	}
+	if cfg.AppEnv != "development" || cfg.LogLevel != "info" {
+		t.Errorf("AppEnv, LogLevel = %q, %q; want development, info", cfg.AppEnv, cfg.LogLevel)
 	}
 	if len(cfg.TrustedProxies) != 0 {
 		t.Errorf("TrustedProxies = %v, want none", cfg.TrustedProxies)
@@ -41,6 +46,8 @@ func TestLoadErrors(t *testing.T) {
 		{"PORT", "70000", "PORT must be a number"},
 		{"CORS_ALLOWED_ORIGINS", "", "CORS_ALLOWED_ORIGINS is required"},
 		{"CORS_ALLOWED_ORIGINS", "http://a.com,*", `not "*"`},
+		{"APP_ENV", "staging", "APP_ENV must be development or production"},
+		{"LOG_LEVEL", "loud", "LOG_LEVEL must be one of"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key+"="+tt.value, func(t *testing.T) {

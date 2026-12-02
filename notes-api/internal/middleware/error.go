@@ -2,17 +2,18 @@ package middleware
 
 import (
 	"errors"
-	"log"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lokeshchauhan2801/notes-api/internal/service"
 	"github.com/lokeshchauhan2801/notes-api/pkg/response"
+	"go.uber.org/zap"
 )
 
 // ErrorHandler writes the response for the last error a handler added with
 // c.Error. It is the only place that turns errors into status codes.
-func ErrorHandler() gin.HandlerFunc {
+func ErrorHandler(log *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
 
@@ -28,7 +29,7 @@ func ErrorHandler() gin.HandlerFunc {
 		case errors.Is(err, service.ErrNotFound):
 			c.JSON(http.StatusNotFound, response.New("not_found", err.Error(), nil))
 		default:
-			log.Printf("internal error: %v", err)
+			log.Error("internal error", zap.String("request_id", GetRequestID(c)), zap.Error(err))
 			c.JSON(http.StatusInternalServerError, response.New("internal_error", "internal server error", nil))
 		}
 	}
@@ -36,9 +37,13 @@ func ErrorHandler() gin.HandlerFunc {
 
 // Recovery turns a panic into the standard 500 response, without a stack
 // trace in the body, and keeps the server running.
-func Recovery() gin.HandlerFunc {
-	return gin.CustomRecovery(func(c *gin.Context, recovered any) {
-		log.Printf("panic recovered: %v", recovered)
+func Recovery(log *zap.Logger) gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, recovered any) {
+		log.Error("panic recovered",
+			zap.String("request_id", GetRequestID(c)),
+			zap.Any("panic", recovered),
+			zap.Stack("stack"),
+		)
 		c.AbortWithStatusJSON(http.StatusInternalServerError,
 			response.New("internal_error", "internal server error", nil))
 	})
