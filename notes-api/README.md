@@ -1,0 +1,81 @@
+# notes-api
+
+A notes REST API in Go: Gin, GORM and PostgreSQL, built in layers
+(handler → service → repository) and configured from `.env`.
+
+## Setup
+
+Requirements: Go 1.25+, Docker.
+
+```bash
+# 1. Start PostgreSQL
+docker run --name notes-db -e POSTGRES_USER=notes -e POSTGRES_PASSWORD=notes \
+  -e POSTGRES_DB=notes -p 5432:5432 -d postgres:16
+
+# 2. Configure
+cp .env.example .env   # edit DATABASE_URL if your port or password differ
+
+# 3. Run (connects, migrates the notes table, listens on :8080)
+go run ./cmd/api
+```
+
+| Variable | Required | Default | Example |
+|---|---|---|---|
+| `DATABASE_URL` | yes | | `postgres://notes:notes@localhost:5432/notes?sslmode=disable` |
+| `PORT` | no | `8080` | `8080` |
+
+The app exits with a clear message (for example `DATABASE_URL is required`)
+when a setting is missing.
+
+## Endpoints
+
+Base URL: `http://localhost:8080/api/v1`
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| `POST` | `/notes` | `{"title","content"}` | `201` created note | `400` invalid body or blank title |
+| `GET` | `/notes` | | `200` notes, newest first | |
+| `GET` | `/notes?search=go` | | `200` notes whose title contains `go` (case-insensitive) | |
+| `GET` | `/notes/:id` | | `200` note | `400` bad id, `404` not found |
+| `PUT` | `/notes/:id` | `{"title","content"}` | `200` updated note | `400`, `404` |
+| `DELETE` | `/notes/:id` | | `204` no body | `400`, `404` |
+
+`title` is required (max 200 characters); `content` is optional (max 10,000).
+
+## Try it
+
+```bash
+B=http://localhost:8080/api/v1/notes
+curl -i -X POST $B -H 'Content-Type: application/json' -d '{"title":"Learn Go","content":"goroutines"}'   # 201
+curl -i -X POST $B -H 'Content-Type: application/json' -d '{"title":"Groceries","content":"milk"}'        # 201
+curl -i $B                                    # 200, Groceries first (newest)
+curl -i "$B?search=go"                        # 200, only "Learn Go"
+curl -i "$B?search=';%20DROP%20TABLE%20notes;--"   # 200, [] and the table is untouched
+curl -i $B/1                                  # 200
+curl -i -X PUT $B/1 -H 'Content-Type: application/json' -d '{"title":"Learn Go well","content":"channels"}'  # 200
+curl -i -X POST $B -H 'Content-Type: application/json' -d '{"content":"no title"}'  # 400
+curl -i -X DELETE $B/1                        # 204
+curl -i $B/1                                  # 404
+```
+
+Search is safe from SQL injection because the text is passed as a bound
+parameter (`Where("title ILIKE ?", "%"+q+"%")`), never joined into the SQL.
+
+## Postman
+
+Import `postman/notes-api.postman_collection.json`. The `baseUrl` variable
+defaults to `http://localhost:8080/api/v1`, and **Create note** saves the new
+note's id into `noteId` for the requests that follow.
+
+## Layout
+
+```
+cmd/api/main.go           config → database → repository → service → handler
+internal/config           Config and Load() (.env via godotenv)
+internal/database         GORM connection
+internal/model            Note (GORM model)
+internal/repository       GormNoteRepository (WithContext on every call)
+internal/service          NoteService, rules and sentinel errors
+internal/handler          Gin handlers, request/response DTOs
+postman/                  Postman collection
+```
