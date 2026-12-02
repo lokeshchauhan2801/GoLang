@@ -72,16 +72,38 @@ type AuthService struct {
 	users  UserRepository
 	tokens RefreshTokenRepository
 	secret []byte
+	cost   int
 	now    func() time.Time
 }
 
-func NewAuthService(users UserRepository, tokens RefreshTokenRepository, secret string) *AuthService {
-	return &AuthService{users: users, tokens: tokens, secret: []byte(secret), now: time.Now}
+// AuthOption changes a default of the AuthService, mainly for tests.
+type AuthOption func(*AuthService)
+
+// WithBcryptCost sets the bcrypt cost (default 12). Tests use bcrypt.MinCost
+// so they run fast.
+func WithBcryptCost(cost int) AuthOption {
+	return func(s *AuthService) { s.cost = cost }
 }
+
+// WithClock replaces time.Now, so tests can control token expiry.
+func WithClock(now func() time.Time) AuthOption {
+	return func(s *AuthService) { s.now = now }
+}
+
+func NewAuthService(users UserRepository, tokens RefreshTokenRepository, secret string, opts ...AuthOption) *AuthService {
+	s := &AuthService{users: users, tokens: tokens, secret: []byte(secret), cost: bcryptCost, now: time.Now}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// BcryptCost returns the bcrypt cost used for new password hashes.
+func (s *AuthService) BcryptCost() int { return s.cost }
 
 // Register creates a user with a bcrypt hash of the password.
 func (s *AuthService) Register(ctx context.Context, email, password string) (model.User, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.cost)
 	if err != nil {
 		return model.User{}, err
 	}
