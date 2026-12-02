@@ -101,6 +101,36 @@ curl -i $B/1                                  # 404
 Search is safe from SQL injection because the text is passed as a bound
 parameter (`Where("title ILIKE ?", "%"+q+"%")`), never joined into the SQL.
 
+## Testing
+
+```bash
+go test ./...                 # all tests (integration tests need TEST_DATABASE_URL)
+go test -short ./...          # skip the PostgreSQL integration tests
+go test -race -coverprofile=cover.out ./...   # race detector needs gcc (cgo)
+go tool cover -func=cover.out | tail -1       # total coverage
+go tool cover -html=cover.out -o cover.html   # open in a browser
+```
+
+| Layer | Package | How |
+|---|---|---|
+| Services | `internal/service` | table-driven tests with in-memory fakes (`internal/fake`), bcrypt at minimum cost so they run in well under a second |
+| HTTP | `internal/handler` | `httptest` against the real router from `handler.NewRouter` (all middleware); success and failure cases for every endpoint |
+| Middleware, config, errors | `internal/middleware`, `internal/config`, `pkg/response` | unit tests |
+| Fakes | `internal/fake` | contract tests, so fakes behave like the GORM repositories |
+| Repositories | `internal/repository` | integration tests against real PostgreSQL |
+
+Integration tests run when `TEST_DATABASE_URL` is set and `-short` is not:
+
+```bash
+docker run --name notes-test-db -e POSTGRES_USER=notes -e POSTGRES_PASSWORD=notes \
+  -e POSTGRES_DB=notes_test -p 5434:5432 -d postgres:16
+TEST_DATABASE_URL='postgres://notes:notes@localhost:5434/notes_test?sslmode=disable' go test ./...
+```
+
+Coverage without a database is **82.9%** of statements; only `main`, the
+database connection and the GORM repositories (covered by the integration
+tests) are untested in that run.
+
 ## Postman
 
 Import `postman/notes-api.postman_collection.json`. The `baseUrl` variable
