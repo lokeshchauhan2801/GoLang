@@ -13,7 +13,10 @@ import (
 type Config struct {
 	Port        string
 	DatabaseURL string
+	JWTSecret   string
 }
+
+const minSecretLen = 32
 
 // Load reads settings from the environment, loading .env first in
 // development. Variables already set in the environment win over .env.
@@ -23,6 +26,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		Port:        getenv("PORT", "8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
 	}
 
 	if p, err := strconv.Atoi(cfg.Port); err != nil || p < 1 || p > 65535 {
@@ -30,6 +34,12 @@ func Load() (Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
+	}
+	if cfg.JWTSecret == "" {
+		return Config{}, errors.New("JWT_SECRET is required")
+	}
+	if len(cfg.JWTSecret) < minSecretLen {
+		return Config{}, fmt.Errorf("JWT_SECRET must be at least %d characters", minSecretLen)
 	}
 	return cfg, nil
 }
