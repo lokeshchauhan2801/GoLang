@@ -49,8 +49,9 @@ func (r *GormNoteRepository) Create(ctx context.Context, n model.Note) (model.No
 
 func (r *GormNoteRepository) Update(ctx context.Context, n model.Note) (model.Note, error) {
 	err := r.db.WithContext(ctx).Model(&n).Updates(map[string]any{
-		"title":   n.Title,
-		"content": n.Content,
+		"title":    n.Title,
+		"content":  n.Content,
+		"priority": n.Priority,
 	}).Error
 	return n, err
 }

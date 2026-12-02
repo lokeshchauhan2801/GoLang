@@ -9,6 +9,7 @@ import (
 	"github.com/lokeshchauhan2801/notes-api/internal/config"
 	"github.com/lokeshchauhan2801/notes-api/internal/database"
 	"github.com/lokeshchauhan2801/notes-api/internal/handler"
+	"github.com/lokeshchauhan2801/notes-api/internal/middleware"
 	"github.com/lokeshchauhan2801/notes-api/internal/model"
 	"github.com/lokeshchauhan2801/notes-api/internal/repository"
 	"github.com/lokeshchauhan2801/notes-api/internal/service"
@@ -36,9 +37,15 @@ func main() {
 	svc := service.NewNoteService(repo)
 	notes := handler.NewNoteHandler(svc)
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Logger(), middleware.Recovery(), middleware.ErrorHandler())
+
 	r.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "pong"})
+	})
+	// Temporary route to prove the custom recovery; remove before production.
+	r.GET("/panic", func(c *gin.Context) {
+		panic("test panic")
 	})
 	notes.RegisterRoutes(r.Group("/api/v1"))
 

@@ -33,14 +33,31 @@ Base URL: `http://localhost:8080/api/v1`
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
-| `POST` | `/notes` | `{"title","content"}` | `201` created note | `400` invalid body or blank title |
+| `POST` | `/notes` | `{"title","content","priority"}` | `201` created note | `400` invalid body or blank title |
 | `GET` | `/notes` | | `200` notes, newest first | |
 | `GET` | `/notes?search=go` | | `200` notes whose title contains `go` (case-insensitive) | |
 | `GET` | `/notes/:id` | | `200` note | `400` bad id, `404` not found |
-| `PUT` | `/notes/:id` | `{"title","content"}` | `200` updated note | `400`, `404` |
+| `PUT` | `/notes/:id` | `{"title","content","priority"}` | `200` updated note | `400`, `404` |
 | `DELETE` | `/notes/:id` | | `204` no body | `400`, `404` |
 
-`title` is required (max 200 characters); `content` is optional (max 10,000).
+`title` is required (2–200 characters); `content` is optional (max 10,000);
+`priority` is optional, one of `low`, `medium` (default) or `high`.
+
+### Errors
+
+Every error (400, 404, 500) has the same shape:
+
+```json
+{
+  "code": "validation_failed",
+  "message": "one or more fields are invalid",
+  "details": { "title": "must be at least 2 characters" }
+}
+```
+
+`details` lists one message per invalid field and is `{}` for other errors.
+A panic in a handler returns the standard 500 body and the server keeps
+running; `GET /panic` is a temporary route that proves this.
 
 ## Try it
 
