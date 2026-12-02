@@ -19,7 +19,7 @@ var (
 // NoteRepository is the storage the service needs. Implementations return
 // ErrNotFound for missing IDs.
 type NoteRepository interface {
-	List(ctx context.Context, search string) ([]model.Note, error)
+	List(ctx context.Context, userID uint, search string) ([]model.Note, error)
 	Get(ctx context.Context, id uint) (model.Note, error)
 	Create(ctx context.Context, n model.Note) (model.Note, error)
 	Update(ctx context.Context, n model.Note) (model.Note, error)
@@ -34,22 +34,35 @@ func NewNoteService(repo NoteRepository) *NoteService {
 	return &NoteService{repo: repo}
 }
 
-func (s *NoteService) List(ctx context.Context, search string) ([]model.Note, error) {
-	return s.repo.List(ctx, strings.TrimSpace(search))
+// List returns only the caller's own notes.
+func (s *NoteService) List(ctx context.Context, actor Actor, search string) ([]model.Note, error) {
+	return s.repo.List(ctx, actor.UserID, strings.TrimSpace(search))
 }
 
-func (s *NoteService) Get(ctx context.Context, id uint) (model.Note, error) {
-	return s.repo.Get(ctx, id)
+// Get returns a note the caller owns (admins may read any note).
+func (s *NoteService) Get(ctx context.Context, actor Actor, id uint) (model.Note, error) {
+	n, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return model.Note{}, err
+	}
+	if n.UserID != actor.UserID && !actor.IsAdmin() {
+		return model.Note{}, ErrForbidden
+	}
+	return n, nil
 }
 
-func (s *NoteService) Create(ctx context.Context, in model.Note) (model.Note, error) {
+// Create stores a note owned by the caller. The owner always comes from the
+// token, never from the request body.
+func (s *NoteService) Create(ctx context.Context, actor Actor, in model.Note) (model.Note, error) {
 	if err := normalize(&in); err != nil {
 		return model.Note{}, err
 	}
+	in.UserID = actor.UserID
 	return s.repo.Create(ctx, in)
 }
 
-func (s *NoteService) Update(ctx context.Context, id uint, in model.Note) (model.Note, error) {
+// Update changes a note; only its owner may do this.
+func (s *NoteService) Update(ctx context.Context, actor Actor, id uint, in model.Note) (model.Note, error) {
 	if err := normalize(&in); err != nil {
 		return model.Note{}, err
 	}
@@ -57,13 +70,24 @@ func (s *NoteService) Update(ctx context.Context, id uint, in model.Note) (model
 	if err != nil {
 		return model.Note{}, err
 	}
+	if n.UserID != actor.UserID {
+		return model.Note{}, ErrForbidden
+	}
 	n.Title = in.Title
 	n.Content = in.Content
 	n.Priority = in.Priority
 	return s.repo.Update(ctx, n)
 }
 
-func (s *NoteService) Delete(ctx context.Context, id uint) error {
+// Delete removes a note; its owner or an admin may do this.
+func (s *NoteService) Delete(ctx context.Context, actor Actor, id uint) error {
+	n, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n.UserID != actor.UserID && !actor.IsAdmin() {
+		return ErrForbidden
+	}
 	return s.repo.Delete(ctx, id)
 }
 

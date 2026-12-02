@@ -18,12 +18,12 @@ func NewGormNoteRepository(db *gorm.DB) *GormNoteRepository {
 	return &GormNoteRepository{db: db}
 }
 
-// List returns notes newest first. When search is not empty, only notes whose
-// title contains it (case-insensitive) are returned. The search text is sent
-// as a bound parameter, never concatenated into the SQL.
-func (r *GormNoteRepository) List(ctx context.Context, search string) ([]model.Note, error) {
+// List returns the user's notes newest first. When search is not empty, only
+// notes whose title contains it (case-insensitive) are returned. The search
+// text is sent as a bound parameter, never concatenated into the SQL.
+func (r *GormNoteRepository) List(ctx context.Context, userID uint, search string) ([]model.Note, error) {
 	var notes []model.Note
-	q := r.db.WithContext(ctx).Order("created_at DESC")
+	q := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at DESC")
 	if search != "" {
 		q = q.Where("title ILIKE ?", "%"+search+"%")
 	}

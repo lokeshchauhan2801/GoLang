@@ -41,7 +41,20 @@ Base URL: `http://localhost:8080/api/v1`
 | `PUT` | `/notes/:id` | `{"title","content","priority"}` | `200` updated note | `400`, `404` |
 | `DELETE` | `/notes/:id` | | `204` no body | `400`, `404` |
 | `POST` | `/auth/register` | `{"email","password"}` | `201` user (no password hash) | `400` invalid input, `409` email taken |
-| `POST` | `/auth/login` | `{"email","password"}` | `200` `{"access_token","token_type","expires_in"}` | `400`, `401` invalid email or password |
+| `POST` | `/auth/login` | `{"email","password"}` | `200` `{"access_token","refresh_token","token_type","expires_in"}` | `400`, `401` invalid email or password |
+| `POST` | `/auth/refresh` | `{"refresh_token"}` | `200` new token pair; the old refresh token stops working | `401` |
+| `POST` | `/auth/logout` | `{"refresh_token"}` | `204`; the refresh token stops working | `400` |
+| `GET` | `/auth/me` 🔒 | | `200` the caller's account | `401` |
+| `GET` | `/admin/users` 🔒 admin | | `200` all users | `401`, `403` not an admin |
+
+🔒 and every `/notes` route need `Authorization: Bearer <access_token>`;
+missing, malformed, expired or wrongly signed tokens get `401`. Users only
+see and change their own notes (`403` otherwise); admins may also read and
+delete any note. To make an admin:
+`UPDATE users SET role = 'admin' WHERE email = 'you@example.com';`
+
+Refresh tokens last 7 days, are stored only as SHA-256 hashes and are
+rotated on every refresh.
 
 Passwords must be 8–72 characters and are stored as bcrypt (cost 12) hashes.
 The access token is an HS256 JWT with `sub` (user ID), `role`, `iat` and

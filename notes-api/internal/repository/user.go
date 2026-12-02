@@ -31,8 +31,25 @@ func (r *GormUserRepository) Create(ctx context.Context, u model.User) (model.Us
 func (r *GormUserRepository) GetByEmail(ctx context.Context, email string) (model.User, error) {
 	var u model.User
 	err := r.db.WithContext(ctx).Where("email = ?", email).First(&u).Error
+	return u, notFound(err)
+}
+
+func (r *GormUserRepository) GetByID(ctx context.Context, id uint) (model.User, error) {
+	var u model.User
+	err := r.db.WithContext(ctx).First(&u, id).Error
+	return u, notFound(err)
+}
+
+func (r *GormUserRepository) List(ctx context.Context) ([]model.User, error) {
+	var users []model.User
+	err := r.db.WithContext(ctx).Order("id").Find(&users).Error
+	return users, err
+}
+
+// notFound turns GORM's not-found error into the service's sentinel error.
+func notFound(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return model.User{}, service.ErrNotFound
+		return service.ErrNotFound
 	}
-	return u, err
+	return err
 }
