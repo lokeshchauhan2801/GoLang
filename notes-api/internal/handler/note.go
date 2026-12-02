@@ -32,7 +32,7 @@ func (h *NoteHandler) RegisterRoutes(g *gin.RouterGroup) {
 // return, and middleware.ErrorHandler writes the response.
 
 func (h *NoteHandler) list(c *gin.Context) {
-	notes, err := h.svc.List(c.Request.Context(), middleware.Actor(c), c.Query("search"))
+	notes, err := h.svc.List(c.Request.Context(), middleware.Actor(c), c.Query("search"), c.Query("sort"))
 	if err != nil {
 		_ = c.Error(err)
 		return
