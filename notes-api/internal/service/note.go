@@ -11,15 +11,23 @@ import (
 
 const defaultPriority = "medium"
 
+// Allowed values for ?sort=.
+const (
+	SortNewest = "newest"
+	SortOldest = "oldest"
+	SortTitle  = "title"
+)
+
 var (
 	ErrNotFound     = errors.New("note not found")
 	ErrInvalidTitle = response.BadRequest("invalid_title", "title must not be blank")
+	ErrInvalidSort  = response.BadRequest("invalid_sort", "sort must be one of: newest, oldest, title")
 )
 
 // NoteRepository is the storage the service needs. Implementations return
 // ErrNotFound for missing IDs.
 type NoteRepository interface {
-	List(ctx context.Context, userID uint, search string) ([]model.Note, error)
+	List(ctx context.Context, userID uint, search, sort string) ([]model.Note, error)
 	Get(ctx context.Context, id uint) (model.Note, error)
 	Create(ctx context.Context, n model.Note) (model.Note, error)
 	Update(ctx context.Context, n model.Note) (model.Note, error)
@@ -34,9 +42,17 @@ func NewNoteService(repo NoteRepository) *NoteService {
 	return &NoteService{repo: repo}
 }
 
-// List returns only the caller's own notes.
-func (s *NoteService) List(ctx context.Context, actor Actor, search string) ([]model.Note, error) {
-	return s.repo.List(ctx, actor.UserID, strings.TrimSpace(search))
+// List returns only the caller's own notes. sort must be empty or one of
+// SortNewest, SortOldest, SortTitle.
+func (s *NoteService) List(ctx context.Context, actor Actor, search, sort string) ([]model.Note, error) {
+	switch sort {
+	case "":
+		sort = SortNewest
+	case SortNewest, SortOldest, SortTitle:
+	default:
+		return nil, ErrInvalidSort
+	}
+	return s.repo.List(ctx, actor.UserID, strings.TrimSpace(search), sort)
 }
 
 // Get returns a note the caller owns (admins may read any note).

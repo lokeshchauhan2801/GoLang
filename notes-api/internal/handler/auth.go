@@ -67,10 +67,11 @@ func NewAuthHandler(auth *service.AuthService, users *service.UserService) *Auth
 }
 
 // RegisterRoutes adds the public auth routes to public and GET /auth/me to
-// protected, which must use middleware.AuthRequired.
-func (h *AuthHandler) RegisterRoutes(public, protected *gin.RouterGroup) {
+// protected, which must use middleware.AuthRequired. loginLimit runs before
+// the login handler to slow down password guessing.
+func (h *AuthHandler) RegisterRoutes(public, protected *gin.RouterGroup, loginLimit gin.HandlerFunc) {
 	public.POST("/auth/register", h.register)
-	public.POST("/auth/login", h.login)
+	public.POST("/auth/login", loginLimit, h.login)
 	public.POST("/auth/refresh", h.refresh)
 	public.POST("/auth/logout", h.logout)
 	protected.GET("/auth/me", h.me)

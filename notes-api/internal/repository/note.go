@@ -18,12 +18,25 @@ func NewGormNoteRepository(db *gorm.DB) *GormNoteRepository {
 	return &GormNoteRepository{db: db}
 }
 
-// List returns the user's notes newest first. When search is not empty, only
-// notes whose title contains it (case-insensitive) are returned. The search
-// text is sent as a bound parameter, never concatenated into the SQL.
-func (r *GormNoteRepository) List(ctx context.Context, userID uint, search string) ([]model.Note, error) {
+// noteOrders is the allow-list for ?sort=. ORDER BY cannot use a ? parameter,
+// so user input only ever picks one of these fixed strings.
+var noteOrders = map[string]string{
+	service.SortNewest: "created_at DESC, id DESC",
+	service.SortOldest: "created_at ASC, id ASC",
+	service.SortTitle:  "title ASC, id ASC",
+}
+
+// List returns the user's notes in the given order (newest first by default).
+// When search is not empty, only notes whose title contains it
+// (case-insensitive) are returned. The search text is sent as a bound
+// parameter, never concatenated into the SQL.
+func (r *GormNoteRepository) List(ctx context.Context, userID uint, search, sort string) ([]model.Note, error) {
+	order, ok := noteOrders[sort]
+	if !ok {
+		order = noteOrders[service.SortNewest]
+	}
 	var notes []model.Note
-	q := r.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at DESC")
+	q := r.db.WithContext(ctx).Where("user_id = ?", userID).Order(order)
 	if search != "" {
 		q = q.Where("title ILIKE ?", "%"+search+"%")
 	}

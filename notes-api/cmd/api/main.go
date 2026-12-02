@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lokeshchauhan2801/notes-api/internal/config"
@@ -44,7 +45,17 @@ func main() {
 	auth := handler.NewAuthHandler(authSvc, userSvc)
 
 	r := gin.New()
-	r.Use(gin.Logger(), middleware.Recovery(), middleware.ErrorHandler())
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatalf("trusted proxies: %v", err)
+	}
+	r.Use(
+		gin.Logger(),
+		middleware.Recovery(),
+		middleware.SecurityHeaders(),
+		middleware.CORS(cfg.CORSAllowedOrigins),
+		middleware.ErrorHandler(),
+		middleware.RateLimit(100, time.Minute), // per IP, all routes
+	)
 
 	r.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "pong"})
@@ -57,7 +68,7 @@ func main() {
 	protected := v1.Group("", middleware.AuthRequired(authSvc))
 	admin := protected.Group("/admin", middleware.RequireRole(service.RoleAdmin))
 
-	auth.RegisterRoutes(v1, protected)
+	auth.RegisterRoutes(v1, protected, middleware.RateLimit(5, time.Minute))
 	notes.RegisterRoutes(protected)
 	auth.RegisterAdminRoutes(admin)
 

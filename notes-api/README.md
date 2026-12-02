@@ -23,6 +23,8 @@ go run ./cmd/api
 |---|---|---|---|
 | `DATABASE_URL` | yes | | `postgres://notes:notes@localhost:5432/notes?sslmode=disable` |
 | `JWT_SECRET` | yes, 32+ chars | | `openssl rand -base64 48` |
+| `CORS_ALLOWED_ORIGINS` | yes | | `http://localhost:3000,http://localhost:5173` (exact origins, never `*`) |
+| `TRUSTED_PROXIES` | no | none | `10.0.0.0/8` (proxies whose `X-Forwarded-For` is believed) |
 | `PORT` | no | `8080` | `8080` |
 
 The app exits with a clear message (for example `DATABASE_URL is required`)
@@ -37,6 +39,7 @@ Base URL: `http://localhost:8080/api/v1`
 | `POST` | `/notes` | `{"title","content","priority"}` | `201` created note | `400` invalid body or blank title |
 | `GET` | `/notes` | | `200` notes, newest first | |
 | `GET` | `/notes?search=go` | | `200` notes whose title contains `go` (case-insensitive) | |
+| `GET` | `/notes?sort=title` | | `200` sorted by `newest` (default), `oldest` or `title` | `400` any other value |
 | `GET` | `/notes/:id` | | `200` note | `400` bad id, `404` not found |
 | `PUT` | `/notes/:id` | `{"title","content","priority"}` | `200` updated note | `400`, `404` |
 | `DELETE` | `/notes/:id` | | `204` no body | `400`, `404` |
@@ -116,3 +119,27 @@ internal/service          NoteService, rules and sentinel errors
 internal/handler          Gin handlers, request/response DTOs
 postman/                  Postman collection
 ```
+
+## Security
+
+- **SQL injection:** every query uses `?` placeholders. `?sort=` can only pick
+  from a fixed allow-list, because `ORDER BY` cannot be parameterised.
+  `internal/repository/note_test.go` proves a search for `' OR '1'='1` returns
+  only the caller's own notes whose title contains that text; run it with
+  `TEST_DATABASE_URL=<dsn> go test ./internal/repository/` (skipped otherwise).
+- **CORS:** only the origins in `CORS_ALLOWED_ORIGINS` get CORS headers, with
+  credentials allowed. Other origins get none, so browsers block them.
+- **Rate limits (per client IP):** 100 requests per minute on all routes and
+  5 per minute on `POST /auth/login`; over the limit returns `429`. Set
+  `TRUSTED_PROXIES` when running behind a proxy so the real client IP is used.
+- **Security headers on every response:** `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+  `Strict-Transport-Security`, `Cache-Control: no-store`.
+
+### govulncheck
+
+`govulncheck ./...` (run 2026-12-02) found one issue, **GO-2026-6859**
+(HTTP/1 server crash from a `MaxBytesReader` header race in `net/http`), in
+the Go 1.26.10 standard library. It is fixed in Go 1.26.11, so `go.mod` now
+sets `toolchain go1.26.11`. After that change: **No vulnerabilities found.**
