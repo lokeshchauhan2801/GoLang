@@ -28,14 +28,18 @@ func main() {
 	}
 	log.Println("connected to PostgreSQL")
 
-	if err := db.AutoMigrate(&model.Note{}); err != nil {
+	if err := db.AutoMigrate(&model.Note{}, &model.User{}); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	log.Println("migrated notes table")
+	log.Println("migrated notes and users tables")
 
 	repo := repository.NewGormNoteRepository(db)
 	svc := service.NewNoteService(repo)
 	notes := handler.NewNoteHandler(svc)
+
+	userRepo := repository.NewGormUserRepository(db)
+	authSvc := service.NewAuthService(userRepo, cfg.JWTSecret)
+	auth := handler.NewAuthHandler(authSvc)
 
 	r := gin.New()
 	r.Use(gin.Logger(), middleware.Recovery(), middleware.ErrorHandler())
@@ -47,7 +51,9 @@ func main() {
 	r.GET("/panic", func(c *gin.Context) {
 		panic("test panic")
 	})
-	notes.RegisterRoutes(r.Group("/api/v1"))
+	v1 := r.Group("/api/v1")
+	notes.RegisterRoutes(v1)
+	auth.RegisterRoutes(v1)
 
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)

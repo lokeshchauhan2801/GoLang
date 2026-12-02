@@ -22,6 +22,7 @@ go run ./cmd/api
 | Variable | Required | Default | Example |
 |---|---|---|---|
 | `DATABASE_URL` | yes | | `postgres://notes:notes@localhost:5432/notes?sslmode=disable` |
+| `JWT_SECRET` | yes, 32+ chars | | `openssl rand -base64 48` |
 | `PORT` | no | `8080` | `8080` |
 
 The app exits with a clear message (for example `DATABASE_URL is required`)
@@ -39,6 +40,12 @@ Base URL: `http://localhost:8080/api/v1`
 | `GET` | `/notes/:id` | | `200` note | `400` bad id, `404` not found |
 | `PUT` | `/notes/:id` | `{"title","content","priority"}` | `200` updated note | `400`, `404` |
 | `DELETE` | `/notes/:id` | | `204` no body | `400`, `404` |
+| `POST` | `/auth/register` | `{"email","password"}` | `201` user (no password hash) | `400` invalid input, `409` email taken |
+| `POST` | `/auth/login` | `{"email","password"}` | `200` `{"access_token","token_type","expires_in"}` | `400`, `401` invalid email or password |
+
+Passwords must be 8–72 characters and are stored as bcrypt (cost 12) hashes.
+The access token is an HS256 JWT with `sub` (user ID), `role`, `iat` and
+`exp` (15 minutes).
 
 `title` is required (2–200 characters); `content` is optional (max 10,000);
 `priority` is optional, one of `low`, `medium` (default) or `high`.
