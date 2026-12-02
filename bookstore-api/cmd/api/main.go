@@ -3,8 +3,10 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/lokeshchauhan2801/bookstore-api/internal/config"
 	"github.com/lokeshchauhan2801/bookstore-api/internal/database"
 	"github.com/lokeshchauhan2801/bookstore-api/internal/handler"
 	"github.com/lokeshchauhan2801/bookstore-api/internal/model"
@@ -13,7 +15,13 @@ import (
 )
 
 func main() {
-	db, err := database.Connect()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Printf("config: %v", err)
+		os.Exit(1)
+	}
+
+	db, err := database.Connect(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("connect to database: %v", err)
 	}
@@ -43,7 +51,7 @@ func main() {
 	books.RegisterRoutes(v1)
 	authors.RegisterRoutes(v1)
 
-	if err := r.Run(":8080"); err != nil {
+	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
 }
