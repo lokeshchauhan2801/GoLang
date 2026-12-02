@@ -28,18 +28,20 @@ func main() {
 	}
 	log.Println("connected to PostgreSQL")
 
-	if err := db.AutoMigrate(&model.Note{}, &model.User{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Note{}, &model.RefreshToken{}); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	log.Println("migrated notes and users tables")
+	log.Println("migrated users, notes and refresh_tokens tables")
 
 	repo := repository.NewGormNoteRepository(db)
 	svc := service.NewNoteService(repo)
 	notes := handler.NewNoteHandler(svc)
 
 	userRepo := repository.NewGormUserRepository(db)
-	authSvc := service.NewAuthService(userRepo, cfg.JWTSecret)
-	auth := handler.NewAuthHandler(authSvc)
+	tokenRepo := repository.NewGormRefreshTokenRepository(db)
+	authSvc := service.NewAuthService(userRepo, tokenRepo, cfg.JWTSecret)
+	userSvc := service.NewUserService(userRepo)
+	auth := handler.NewAuthHandler(authSvc, userSvc)
 
 	r := gin.New()
 	r.Use(gin.Logger(), middleware.Recovery(), middleware.ErrorHandler())
@@ -52,8 +54,12 @@ func main() {
 		panic("test panic")
 	})
 	v1 := r.Group("/api/v1")
-	notes.RegisterRoutes(v1)
-	auth.RegisterRoutes(v1)
+	protected := v1.Group("", middleware.AuthRequired(authSvc))
+	admin := protected.Group("/admin", middleware.RequireRole(service.RoleAdmin))
+
+	auth.RegisterRoutes(v1, protected)
+	notes.RegisterRoutes(protected)
+	auth.RegisterAdminRoutes(admin)
 
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)

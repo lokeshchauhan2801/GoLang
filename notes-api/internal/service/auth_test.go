@@ -40,6 +40,49 @@ func (f *fakeUsers) GetByEmail(ctx context.Context, email string) (model.User, e
 	return u, nil
 }
 
+func (f *fakeUsers) GetByID(ctx context.Context, id uint) (model.User, error) {
+	for _, u := range f.byEmail {
+		if u.ID == id {
+			return u, nil
+		}
+	}
+	return model.User{}, ErrNotFound
+}
+
+func (f *fakeUsers) List(ctx context.Context) ([]model.User, error) {
+	var out []model.User
+	for _, u := range f.byEmail {
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// fakeTokens is an in-memory RefreshTokenRepository for tests.
+type fakeTokens map[string]model.RefreshToken
+
+func (f fakeTokens) Create(ctx context.Context, t model.RefreshToken) error {
+	f[t.TokenHash] = t
+	return nil
+}
+
+func (f fakeTokens) Consume(ctx context.Context, hash string) (model.RefreshToken, error) {
+	t, ok := f[hash]
+	if !ok {
+		return model.RefreshToken{}, ErrNotFound
+	}
+	delete(f, hash)
+	return t, nil
+}
+
+func (f fakeTokens) DeleteByHash(ctx context.Context, hash string) error {
+	delete(f, hash)
+	return nil
+}
+
+func newTestService() *AuthService {
+	return NewAuthService(newFakeUsers(), fakeTokens{}, testSecret)
+}
+
 func TestRegister(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -54,7 +97,7 @@ func TestRegister(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
-			svc := NewAuthService(newFakeUsers(), testSecret)
+			svc := newTestService()
 			if tt.existing != "" {
 				if _, err := svc.Register(ctx, tt.existing, "password123"); err != nil {
 					t.Fatalf("setup register: %v", err)
@@ -91,7 +134,7 @@ func TestLogin(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	svc := NewAuthService(newFakeUsers(), testSecret)
+	svc := newTestService()
 	registered, err := svc.Register(ctx, "ana@example.com", "password123")
 	if err != nil {
 		t.Fatalf("setup register: %v", err)
@@ -99,7 +142,7 @@ func TestLogin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token, err := svc.Login(ctx, tt.email, tt.password)
+			pair, err := svc.Login(ctx, tt.email, tt.password)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Login() error = %v, want %v", err, tt.wantErr)
 			}
@@ -108,7 +151,7 @@ func TestLogin(t *testing.T) {
 			}
 
 			var claims Claims
-			_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) {
+			_, err = jwt.ParseWithClaims(pair.AccessToken, &claims, func(*jwt.Token) (any, error) {
 				return []byte(testSecret), nil
 			}, jwt.WithValidMethods([]string{"HS256"}))
 			if err != nil {

@@ -2,6 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
@@ -15,9 +19,10 @@ import (
 )
 
 const (
-	bcryptCost     = 12
-	defaultRole    = "user"
-	AccessTokenTTL = 15 * time.Minute
+	bcryptCost      = 12
+	defaultRole     = "user"
+	AccessTokenTTL  = 15 * time.Minute
+	RefreshTokenTTL = 7 * 24 * time.Hour
 )
 
 var (
@@ -29,13 +34,26 @@ var (
 	ErrInvalidCredentials = &response.AppError{
 		Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "invalid email or password",
 	}
+	ErrInvalidRefreshToken = &response.AppError{
+		Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is invalid or expired",
+	}
 )
 
-// UserRepository is the storage the auth service needs. Create returns
-// ErrEmailTaken for a duplicate email; GetByEmail returns ErrNotFound.
+// UserRepository is the storage the auth and user services need. Create
+// returns ErrEmailTaken for a duplicate email; the getters return ErrNotFound.
 type UserRepository interface {
 	Create(ctx context.Context, u model.User) (model.User, error)
 	GetByEmail(ctx context.Context, email string) (model.User, error)
+	GetByID(ctx context.Context, id uint) (model.User, error)
+	List(ctx context.Context) ([]model.User, error)
+}
+
+// RefreshTokenRepository stores refresh token hashes. Consume deletes and
+// returns a token in one step, or returns ErrNotFound.
+type RefreshTokenRepository interface {
+	Create(ctx context.Context, t model.RefreshToken) error
+	Consume(ctx context.Context, hash string) (model.RefreshToken, error)
+	DeleteByHash(ctx context.Context, hash string) error
 }
 
 // Claims are the JWT claims: sub (user ID), role, iat and exp.
@@ -44,14 +62,21 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// TokenPair is what login and refresh return.
+type TokenPair struct {
+	AccessToken  string
+	RefreshToken string
+}
+
 type AuthService struct {
 	users  UserRepository
+	tokens RefreshTokenRepository
 	secret []byte
 	now    func() time.Time
 }
 
-func NewAuthService(users UserRepository, secret string) *AuthService {
-	return &AuthService{users: users, secret: []byte(secret), now: time.Now}
+func NewAuthService(users UserRepository, tokens RefreshTokenRepository, secret string) *AuthService {
+	return &AuthService{users: users, tokens: tokens, secret: []byte(secret), now: time.Now}
 }
 
 // Register creates a user with a bcrypt hash of the password.
@@ -67,19 +92,74 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (mod
 	})
 }
 
-// Login checks the credentials and returns a signed HS256 access token.
-func (s *AuthService) Login(ctx context.Context, email, password string) (string, error) {
+// Login checks the credentials and returns a new access and refresh token.
+func (s *AuthService) Login(ctx context.Context, email, password string) (TokenPair, error) {
 	u, err := s.users.GetByEmail(ctx, normalizeEmail(email))
 	if errors.Is(err, ErrNotFound) {
-		return "", ErrInvalidCredentials
+		return TokenPair{}, ErrInvalidCredentials
 	}
 	if err != nil {
-		return "", err
+		return TokenPair{}, err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
-		return "", ErrInvalidCredentials
+		return TokenPair{}, ErrInvalidCredentials
 	}
+	return s.issue(ctx, u)
+}
 
+// Refresh rotates a refresh token: the old one is deleted and can never be
+// used again, and a new pair is returned.
+func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (TokenPair, error) {
+	t, err := s.tokens.Consume(ctx, hashToken(refreshToken))
+	if errors.Is(err, ErrNotFound) {
+		return TokenPair{}, ErrInvalidRefreshToken
+	}
+	if err != nil {
+		return TokenPair{}, err
+	}
+	if s.now().After(t.ExpiresAt) {
+		return TokenPair{}, ErrInvalidRefreshToken
+	}
+	u, err := s.users.GetByID(ctx, t.UserID)
+	if errors.Is(err, ErrNotFound) {
+		return TokenPair{}, ErrInvalidRefreshToken
+	}
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return s.issue(ctx, u)
+}
+
+// Logout deletes the refresh token. Logging out with an unknown token is not
+// an error, so the call is safe to repeat.
+func (s *AuthService) Logout(ctx context.Context, refreshToken string) error {
+	return s.tokens.DeleteByHash(ctx, hashToken(refreshToken))
+}
+
+// ParseAccessToken verifies the signature, the algorithm (HS256 only) and the
+// expiry, and returns the caller. Any failure is ErrUnauthorized.
+func (s *AuthService) ParseAccessToken(token string) (Actor, error) {
+	var claims Claims
+	_, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) {
+		return s.secret, nil
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(s.now),
+	)
+	if err != nil {
+		return Actor{}, ErrUnauthorized
+	}
+	id, err := strconv.ParseUint(claims.Subject, 10, 0)
+	if err != nil || id == 0 {
+		return Actor{}, ErrUnauthorized
+	}
+	return Actor{UserID: uint(id), Role: claims.Role}, nil
+}
+
+// issue creates a signed access token and a random refresh token, and stores
+// the refresh token's hash.
+func (s *AuthService) issue(ctx context.Context, u model.User) (TokenPair, error) {
 	now := s.now()
 	claims := Claims{
 		Role: u.Role,
@@ -89,7 +169,32 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 			ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenTTL)),
 		},
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	access, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	if err != nil {
+		return TokenPair{}, err
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return TokenPair{}, err
+	}
+	refresh := base64.RawURLEncoding.EncodeToString(buf)
+	err = s.tokens.Create(ctx, model.RefreshToken{
+		UserID:    u.ID,
+		TokenHash: hashToken(refresh),
+		ExpiresAt: now.Add(RefreshTokenTTL),
+	})
+	if err != nil {
+		return TokenPair{}, err
+	}
+	return TokenPair{AccessToken: access, RefreshToken: refresh}, nil
+}
+
+// hashToken returns the hex SHA-256 of a refresh token. Refresh tokens are
+// long random values, so a fast hash is enough (unlike passwords).
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func normalizeEmail(email string) string {
