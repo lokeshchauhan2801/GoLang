@@ -28,7 +28,12 @@ func (h *BookHandler) RegisterRoutes(g *gin.RouterGroup) {
 }
 
 func (h *BookHandler) list(c *gin.Context) {
-	c.JSON(http.StatusOK, h.svc.List(c.Request.Context(), c.Query("author")))
+	books, err := h.svc.List(c.Request.Context(), c.Query("author"))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, books)
 }
 
 func (h *BookHandler) get(c *gin.Context) {
@@ -88,13 +93,13 @@ func (h *BookHandler) delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func parseID(c *gin.Context) (int, bool) {
-	id, err := strconv.Atoi(c.Param("id"))
+func parseID(c *gin.Context) (uint, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 0)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "id must be an integer"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "id must be a positive integer"})
 		return 0, false
 	}
-	return id, true
+	return uint(id), true
 }
 
 // writeError maps service errors to HTTP status codes.
@@ -102,7 +107,9 @@ func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, service.ErrInvalidBook):
+	case errors.Is(err, service.ErrInvalidBook),
+		errors.Is(err, service.ErrInvalidAuthor),
+		errors.Is(err, service.ErrAuthorNotFound):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})

@@ -1,8 +1,17 @@
 package model
 
+import "gorm.io/gorm"
+
+type Author struct {
+	gorm.Model
+	Name  string `json:"name"`
+	Books []Book `json:"books,omitempty"`
+}
+
 type Book struct {
-	ID     int    `json:"id"`
-	Title  string `json:"title"`
-	Author string `json:"author"`
-	Year   int    `json:"year"`
+	gorm.Model
+	Title    string  `json:"title"`
+	Year     int     `json:"year"`
+	AuthorID uint    `json:"author_id"`
+	Author   *Author `json:"author,omitempty"`
 }
