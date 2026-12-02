@@ -1,13 +1,12 @@
 package handler
 
 import (
-	"errors"
-	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/lokeshchauhan2801/notes-api/internal/service"
+	"github.com/lokeshchauhan2801/notes-api/pkg/response"
 )
 
 type NoteHandler struct {
@@ -27,10 +26,13 @@ func (h *NoteHandler) RegisterRoutes(g *gin.RouterGroup) {
 	g.DELETE("/notes/:id", h.delete)
 }
 
+// Handlers never write error responses themselves: they call c.Error and
+// return, and middleware.ErrorHandler writes the response.
+
 func (h *NoteHandler) list(c *gin.Context) {
 	notes, err := h.svc.List(c.Request.Context(), c.Query("search"))
 	if err != nil {
-		writeError(c, err)
+		_ = c.Error(err)
 		return
 	}
 	out := make([]NoteResponse, 0, len(notes))
@@ -47,7 +49,7 @@ func (h *NoteHandler) get(c *gin.Context) {
 	}
 	n, err := h.svc.Get(c.Request.Context(), id)
 	if err != nil {
-		writeError(c, err)
+		_ = c.Error(err)
 		return
 	}
 	c.JSON(http.StatusOK, toResponse(n))
@@ -56,12 +58,12 @@ func (h *NoteHandler) get(c *gin.Context) {
 func (h *NoteHandler) create(c *gin.Context) {
 	var req NoteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		_ = c.Error(response.FromBindError(err))
 		return
 	}
-	n, err := h.svc.Create(c.Request.Context(), req.Title, req.Content)
+	n, err := h.svc.Create(c.Request.Context(), req.toModel())
 	if err != nil {
-		writeError(c, err)
+		_ = c.Error(err)
 		return
 	}
 	c.JSON(http.StatusCreated, toResponse(n))
@@ -74,12 +76,12 @@ func (h *NoteHandler) update(c *gin.Context) {
 	}
 	var req NoteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		_ = c.Error(response.FromBindError(err))
 		return
 	}
-	n, err := h.svc.Update(c.Request.Context(), id, req.Title, req.Content)
+	n, err := h.svc.Update(c.Request.Context(), id, req.toModel())
 	if err != nil {
-		writeError(c, err)
+		_ = c.Error(err)
 		return
 	}
 	c.JSON(http.StatusOK, toResponse(n))
@@ -91,7 +93,7 @@ func (h *NoteHandler) delete(c *gin.Context) {
 		return
 	}
 	if err := h.svc.Delete(c.Request.Context(), id); err != nil {
-		writeError(c, err)
+		_ = c.Error(err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -100,22 +102,8 @@ func (h *NoteHandler) delete(c *gin.Context) {
 func parseID(c *gin.Context) (uint, bool) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 0)
 	if err != nil || id == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "id must be a positive integer"})
+		_ = c.Error(response.BadRequest("invalid_id", "id must be a positive integer"))
 		return 0, false
 	}
 	return uint(id), true
-}
-
-// writeError maps service errors to status codes. Unknown errors are logged
-// and the client gets a generic message, never the raw database error.
-func writeError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, service.ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, service.ErrInvalidTitle):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	default:
-		log.Printf("internal error: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-	}
 }

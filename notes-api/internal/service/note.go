@@ -6,11 +6,14 @@ import (
 	"strings"
 
 	"github.com/lokeshchauhan2801/notes-api/internal/model"
+	"github.com/lokeshchauhan2801/notes-api/pkg/response"
 )
+
+const defaultPriority = "medium"
 
 var (
 	ErrNotFound     = errors.New("note not found")
-	ErrInvalidTitle = errors.New("title must not be blank")
+	ErrInvalidTitle = response.BadRequest("invalid_title", "title must not be blank")
 )
 
 // NoteRepository is the storage the service needs. Implementations return
@@ -39,28 +42,40 @@ func (s *NoteService) Get(ctx context.Context, id uint) (model.Note, error) {
 	return s.repo.Get(ctx, id)
 }
 
-func (s *NoteService) Create(ctx context.Context, title, content string) (model.Note, error) {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return model.Note{}, ErrInvalidTitle
+func (s *NoteService) Create(ctx context.Context, in model.Note) (model.Note, error) {
+	if err := normalize(&in); err != nil {
+		return model.Note{}, err
 	}
-	return s.repo.Create(ctx, model.Note{Title: title, Content: content})
+	return s.repo.Create(ctx, in)
 }
 
-func (s *NoteService) Update(ctx context.Context, id uint, title, content string) (model.Note, error) {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return model.Note{}, ErrInvalidTitle
+func (s *NoteService) Update(ctx context.Context, id uint, in model.Note) (model.Note, error) {
+	if err := normalize(&in); err != nil {
+		return model.Note{}, err
 	}
 	n, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return model.Note{}, err
 	}
-	n.Title = title
-	n.Content = content
+	n.Title = in.Title
+	n.Content = in.Content
+	n.Priority = in.Priority
 	return s.repo.Update(ctx, n)
 }
 
 func (s *NoteService) Delete(ctx context.Context, id uint) error {
 	return s.repo.Delete(ctx, id)
+}
+
+// normalize applies the note rules: a title that is not blank once trimmed,
+// and a default priority.
+func normalize(n *model.Note) error {
+	n.Title = strings.TrimSpace(n.Title)
+	if n.Title == "" {
+		return ErrInvalidTitle
+	}
+	if n.Priority == "" {
+		n.Priority = defaultPriority
+	}
+	return nil
 }

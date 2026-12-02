@@ -4,6 +4,7 @@ import "gorm.io/gorm"
 
 type Note struct {
 	gorm.Model
-	Title   string `gorm:"size:200;not null"`
-	Content string `gorm:"type:text"`
+	Title    string `gorm:"size:200;not null"`
+	Content  string `gorm:"type:text"`
+	Priority string `gorm:"size:10;not null;default:medium"`
 }
